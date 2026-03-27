@@ -1,0 +1,1124 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>總倫旅行社團務管理系統</title>
+    <!-- 核心依賴庫 -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&display=swap');
+        body { font-family: 'Noto Sans TC', sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; }
+        .lucide { width: 1.25rem; height: 1.25rem; vertical-align: middle; }
+        @media print {
+            .no-print { display: none !important; }
+            body { background-color: white !important; padding: 0 !important; margin: 0 !important; }
+            .max-w-4xl { max-width: 100% !important; width: 100% !important; margin: 0 !important; padding: 0 !important; }
+            .bg-white { background-color: transparent !important; }
+            .rounded-3xl, .rounded-2xl, .rounded-xl, .rounded-lg { border-radius: 0 !important; border: none !important; box-shadow: none !important; }
+            .shadow-sm, .shadow-xl { box-shadow: none !important; }
+            .p-8, .p-4 { padding: 5px !important; }
+            
+            /* 條列式列印排版 */
+            .print-row {
+                display: flex !important;
+                flex-direction: row !important;
+                border-bottom: 1px solid #e2e8f0 !important;
+                padding: 4px 0 !important;
+                align-items: center !important;
+                page-break-inside: avoid !important;
+            }
+            .print-row:last-child { border-bottom: none !important; }
+            .print-item-header { display: flex !important; flex-direction: row !important; align-items: center !important; flex-shrink: 0 !important; }
+            .print-item-name { font-size: 14px !important; font-weight: bold !important; color: black !important; width: 180px !important; }
+            .print-item-details { font-size: 12px !important; flex-grow: 1 !important; padding-left: 10px !important; }
+            .print-qr { width: 60px !important; height: 60px !important; }
+            
+            /* 隱藏不必要的背景與裝飾 */
+            .bg-slate-50, .bg-slate-100, .bg-blue-50, .bg-emerald-50, .bg-white { background-color: white !important; border: none !important; }
+            .border, .border-slate-100, .border-slate-200 { border: none !important; }
+            .shadow-sm, .shadow-xl, .shadow-lg { box-shadow: none !important; }
+            
+            /* 強制 A4 紙張大小 */
+            @page {
+                size: A4;
+                margin: 0.8cm 1.2cm;
+            }
+            
+            /* 調整標題與資訊 */
+            h2 { font-size: 20px !important; margin-bottom: 4px !important; }
+            .text-sm { font-size: 11px !important; }
+            .gap-4, .gap-6, .gap-8 { gap: 4px !important; }
+            .mb-8, .mb-10, .mb-12 { margin-bottom: 8px !important; }
+            .mt-8, .mt-12 { margin-top: 10px !important; }
+            .page-break-inside-avoid { page-break-inside: avoid !important; }
+        }
+        .animate-spin-slow { animation: spin 2s linear infinite; }
+        @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+        canvas { border: 2px dashed #cbd5e1; border-radius: 12px; cursor: crosshair; touch-action: none; background: white; }
+    </style>
+</head>
+<body>
+    <div id="root">
+        <div style="display: flex; align-items: center; justify-content: center; min-height: 100vh; flex-direction: column; gap: 20px; color: #64748b;">
+            <div style="width: 40px; height: 40px; border: 3px solid #e2e8f0; border-top-color: #2563eb; border-radius: 50%; animation: spin 1s linear infinite;"></div>
+            <p style="font-size: 1.1rem; font-weight: 500;">正在啟動總倫團務系統...</p>
+            <noscript><p style="color: #ef4444;">請開啟瀏覽器的 JavaScript 功能以使用本系統。</p></noscript>
+        </div>
+    </div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // --- 圖示組件 ---
+        const Icon = ({ name, className = "" }) => (
+            <i data-lucide={name} className={`lucide lucide-${name} ${className}`}></i>
+        );
+
+        // --- 日期格式化工具 (加入星期) ---
+        const formatDateWithDay = (dateStr) => {
+            if (!dateStr) return "";
+            const date = new Date(dateStr);
+            if (isNaN(date.getTime())) return dateStr;
+            const weekDays = ["日", "一", "二", "三", "四", "五", "六"];
+            const day = weekDays[date.getDay()];
+            return `${dateStr} (${day})`;
+        };
+
+        // --- 預設項目選項 ---
+        const ITEM_OPTIONS = [
+            "班牌", "雨衣", "識別證", "醫務袋", "酒精（大）", "酒精（小）", 
+            "黑色制服", "綠色制服", "白色制服", "橘色制服", "背心",
+            "信用卡", "點點卡", "出團款"
+        ];
+
+        // --- 預設項目 ---
+        const DEFAULT_ITEMS = [
+            { id: '1', category: '器材', name: '班牌', count: 0, checkedOut: false, checkedIn: false, note: '' },
+            { id: '2', category: '器材', name: '雨衣', count: 0, checkedOut: false, checkedIn: false, note: '' },
+            { id: '3', category: '證件', name: '識別證', count: 0, checkedOut: false, checkedIn: false, note: '' },
+            { id: '4', category: '器材', name: '醫務袋', count: 0, checkedOut: false, checkedIn: false, note: '' },
+            { id: '5', category: '器材', name: '酒精（大）', count: 0, checkedOut: false, checkedIn: false, note: '' },
+        ];
+
+        // --- 電子簽名 Pad 組件 ---
+        const SignaturePad = ({ onSave, onCancel }) => {
+            const canvasRef = useRef(null);
+            const [isDrawing, setIsDrawing] = useState(false);
+
+            useEffect(() => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                ctx.strokeStyle = '#1e293b';
+                ctx.lineWidth = 3;
+                ctx.lineCap = 'round';
+            }, []);
+
+            const startDrawing = (e) => {
+                setIsDrawing(true);
+                draw(e);
+            };
+
+            const stopDrawing = () => {
+                setIsDrawing(false);
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                ctx.beginPath();
+            };
+
+            const draw = (e) => {
+                if (!isDrawing) return;
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                const rect = canvas.getBoundingClientRect();
+                
+                const x = (e.clientX || (e.touches && e.touches[0].clientX)) - rect.left;
+                const y = (e.clientY || (e.touches && e.touches[0].clientY)) - rect.top;
+
+                ctx.lineTo(x, y);
+                ctx.stroke();
+                ctx.beginPath();
+                ctx.moveTo(x, y);
+            };
+
+            const handleSave = () => {
+                const canvas = canvasRef.current;
+                onSave(canvas.toDataURL());
+            };
+
+            const handleClear = () => {
+                const canvas = canvasRef.current;
+                const ctx = canvas.getContext('2d');
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+            };
+
+            return (
+                <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-[60]">
+                    <div className="bg-white rounded-3xl p-6 w-full max-w-lg shadow-2xl">
+                        <h3 className="text-xl font-bold mb-4 text-slate-800 flex items-center gap-2">
+                            <Icon name="pen-tool" className="text-blue-600" /> 電子簽名
+                        </h3>
+                        <canvas 
+                            ref={canvasRef}
+                            width={400}
+                            height={200}
+                            onMouseDown={startDrawing}
+                            onMouseUp={stopDrawing}
+                            onMouseMove={draw}
+                            onTouchStart={startDrawing}
+                            onTouchEnd={stopDrawing}
+                            onTouchMove={draw}
+                            className="w-full h-48 mb-6"
+                        />
+                        <div className="flex gap-3">
+                            <button onClick={onCancel} className="flex-1 py-3 font-bold text-slate-500">取消</button>
+                            <button onClick={handleClear} className="flex-1 py-3 font-bold text-slate-500 border border-slate-200 rounded-xl">重填</button>
+                            <button onClick={handleSave} className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold">確認儲存</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- 密碼驗證 Modal 組件 ---
+        const AuthModal = ({ onSuccess, onCancel, title = "人員權限驗證", message = "請輸入管理密碼以開啟編輯功能" }) => {
+            const [password, setPassword] = useState("");
+            const [error, setError] = useState(false);
+
+            const handleSubmit = (e) => {
+                e.preventDefault();
+                if (password === "8888") {
+                    onSuccess();
+                } else {
+                    setError(true);
+                    setPassword("");
+                }
+            };
+
+            return (
+                <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-md flex items-center justify-center p-4 z-[70] animate-in fade-in duration-200">
+                    <div className="bg-white rounded-[32px] p-8 w-full max-w-sm shadow-2xl border border-slate-100 transform animate-in zoom-in-95 duration-200">
+                        <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-2xl flex items-center justify-center mb-6 mx-auto">
+                            <Icon name="shield-check" className="w-8 h-8" />
+                        </div>
+                        <h3 className="text-2xl font-black text-center text-slate-800 mb-2">{title}</h3>
+                        <p className="text-slate-400 text-center text-sm mb-8 font-medium">{message}</p>
+                        
+                        <form onSubmit={handleSubmit} className="space-y-6">
+                            <div className="relative">
+                                <Icon name="lock" className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-300 w-4 h-4" />
+                                <input 
+                                    type="password" 
+                                    autoFocus
+                                    placeholder="請輸入密碼"
+                                    className={`w-full pl-12 pr-4 py-4 bg-slate-50 border rounded-2xl outline-none transition-all font-bold text-center tracking-[0.5em] ${error ? 'border-red-300 ring-4 ring-red-50 focus:border-red-500' : 'border-slate-100 focus:border-blue-500 focus:ring-4 focus:ring-blue-50'}`}
+                                    value={password}
+                                    onChange={(e) => { setPassword(e.target.value); setError(false); }}
+                                />
+                                {error && <p className="text-red-500 text-[10px] font-black mt-2 text-center uppercase tracking-widest">密碼錯誤，請重新輸入</p>}
+                            </div>
+                            
+                            <div className="flex flex-col gap-2">
+                                <button type="submit" className="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold hover:bg-blue-600 transition-all shadow-lg shadow-slate-200">
+                                    確認解鎖
+                                </button>
+                                <button type="button" onClick={onCancel} className="w-full py-3 text-slate-400 font-bold text-sm hover:text-slate-600 transition-all">
+                                    取消
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- QR Code 顯示 Modal ---
+        const QRCodeModal = ({ tour, onClose }) => {
+            const shareUrl = `${window.location.origin}${window.location.pathname}?tourId=${tour.id}`;
+            const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(shareUrl)}`;
+
+            return (
+                <div className="fixed inset-0 bg-slate-900/80 backdrop-blur-lg flex items-center justify-center p-4 z-[80] animate-in fade-in duration-300">
+                    <div className="bg-white rounded-[32px] p-8 w-full max-w-sm shadow-2xl transform animate-in zoom-in-95 duration-300 text-center">
+                        <div className="w-16 h-16 bg-emerald-50 text-emerald-600 rounded-2xl flex items-center justify-center mb-4 mx-auto">
+                            <Icon name="check-circle-2" className="w-8 h-8" />
+                        </div>
+                        <h3 className="text-2xl font-black text-slate-800 mb-1">籌備已完成！</h3>
+                        <p className="text-slate-400 mb-6 text-sm font-medium px-2">請掃描 QR Code 進入點交表單</p>
+                        
+                        <div className="bg-slate-50 p-4 rounded-[24px] mb-6 inline-block border-2 border-white shadow-inner">
+                            <img src={qrUrl} alt="QR Code" className="w-40 h-40 rounded-xl mx-auto" />
+                        </div>
+
+                        <div className="space-y-3">
+                            <button 
+                                onClick={() => {
+                                    navigator.clipboard.writeText(shareUrl);
+                                    alert("連結已複製到剪貼簿！");
+                                }}
+                                className="w-full py-3 bg-slate-100 text-slate-700 rounded-xl font-bold flex items-center justify-center gap-2 hover:bg-slate-200 transition-all text-sm"
+                            >
+                                <Icon name="copy" className="w-4 h-4" /> 複製連結
+                            </button>
+                            <div className="flex gap-2">
+                                <button 
+                                    onClick={() => {
+                                        onClose();
+                                        // 回到籌備階段
+                                        // 由於狀態已經在父組件更新，這裡單純關閉視窗即可，或者可以手動切回籌備
+                                    }}
+                                    className="flex-1 py-3 bg-white border border-slate-200 text-slate-500 rounded-xl font-bold hover:bg-slate-50 transition-all text-sm flex items-center justify-center gap-2"
+                                >
+                                    <Icon name="arrow-left" className="w-4 h-4" /> 返回
+                                </button>
+                                <button 
+                                    onClick={onClose}
+                                    className="flex-[2] py-3 bg-blue-600 text-white rounded-xl font-bold hover:bg-blue-700 transition-all shadow-lg shadow-blue-100 text-sm"
+                                >
+                                    進入團務管理
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        function App() {
+            const [tours, setTours] = useState(() => {
+                try {
+                    const saved = localStorage.getItem('travel_tours_final');
+                    return saved ? JSON.parse(saved) : [];
+                } catch (e) { return []; }
+            });
+            const [view, setView] = useState('list');
+            const [selectedId, setSelectedId] = useState(null);
+            const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+            const [editingTour, setEditingTour] = useState(null); // Tour object to edit
+            const [isSigning, setIsSigning] = useState(null); // { itemId, field }
+            const [searchTerm, setSearchTerm] = useState(""); // 搜尋關鍵字
+            const [isStaff, setIsStaff] = useState(() => {
+                return localStorage.getItem('is_staff_active') === 'true';
+            });
+            const [authModal, setAuthModal] = useState(null); // { onSuccess, onCancel, title, message }
+            const [showQRCode, setShowQRCode] = useState(false);
+
+            useEffect(() => {
+                const params = new URLSearchParams(window.location.search);
+                const tourId = params.get('tourId');
+                if (tourId && tours.length > 0) {
+                    const tour = tours.find(t => t.id === tourId);
+                    if (tour) {
+                        setSelectedId(tourId);
+                        setView('details');
+                        // 移除 URL 參數以保持清潔
+                        window.history.replaceState({}, '', window.location.pathname);
+                    }
+                }
+            }, [tours.length]);
+
+            useEffect(() => {
+                localStorage.setItem('travel_tours_final', JSON.stringify(tours));
+                localStorage.setItem('is_staff_active', isStaff);
+                if (window.lucide) window.lucide.createIcons();
+            }, [tours, view, isAddModalOpen, editingTour, isStaff]);
+
+            const toggleStaffMode = () => {
+                if (isStaff) {
+                    setIsStaff(false);
+                } else {
+                    setAuthModal({
+                        onSuccess: () => { setIsStaff(true); setAuthModal(null); },
+                        onCancel: () => setAuthModal(null)
+                    });
+                }
+            };
+
+            const filteredTours = useMemo(() => {
+                if (!searchTerm) return tours;
+                const lowSearch = searchTerm.toLowerCase();
+                return tours.filter(t => 
+                    t.name?.toLowerCase().includes(lowSearch) ||
+                    t.tourNo?.toLowerCase().includes(lowSearch) ||
+                    t.orderNo?.toLowerCase().includes(lowSearch) ||
+                    t.leader?.toLowerCase().includes(lowSearch) ||
+                    t.sales?.toLowerCase().includes(lowSearch)
+                );
+            }, [tours, searchTerm]);
+
+            const currentTour = useMemo(() => tours.find(t => t.id === selectedId), [tours, selectedId]);
+
+            const addTour = (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const usePrevious = formData.get('usePrevious') === 'on';
+                
+                let baseItems = DEFAULT_ITEMS.map(item => ({ ...item, id: Math.random().toString(36).substr(2, 9) }));
+                if (usePrevious && tours.length > 0) {
+                    baseItems = tours[0].items.map(item => {
+                        // 重置基本欄位
+                        const newItem = {
+                            ...item,
+                            id: Math.random().toString(36).substr(2, 9),
+                            count: 0,
+                            checkedOut: false,
+                            checkedIn: false,
+                            outSign: null,
+                            inSign: null,
+                            note: '',
+                            missingReason: ''
+                        };
+
+                        // 如果有細項分配（如制服、酒精、醫務袋），也需重置
+                        if (item.assignments && item.assignments.length > 0) {
+                            newItem.assignments = item.assignments.map(asg => ({
+                                ...asg,
+                                size: '',
+                                serialNumber: '',
+                                borrowerName: '',
+                                checkedOut: false,
+                                checkedIn: false
+                            }));
+                        }
+                        
+                        return newItem;
+                    });
+                }
+
+                const newTour = {
+                    id: Date.now().toString(),
+                    name: formData.get('name'),
+                    tourNo: formData.get('tourNo'),
+                    orderNo: formData.get('orderNo'),
+                    date: formData.get('date'),
+                    returnDate: formData.get('returnDate'),
+                    sales: formData.get('sales'),
+                    leader: formData.get('leader'),
+                    status: 'planning',
+                    items: baseItems
+                };
+                setTours([newTour, ...tours]);
+                setIsAddModalOpen(false);
+            };
+
+            const handleEditTour = (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                setTours(tours.map(t => t.id === editingTour.id ? {
+                    ...t,
+                    name: formData.get('name'),
+                    tourNo: formData.get('tourNo'),
+                    orderNo: formData.get('orderNo'),
+                    date: formData.get('date'),
+                    returnDate: formData.get('returnDate'),
+                    sales: formData.get('sales'),
+                    leader: formData.get('leader')
+                } : t));
+                setEditingTour(null);
+            };
+
+            const addNewItem = (e) => {
+                e.preventDefault();
+                const formData = new FormData(e.target);
+                const name = formData.get('itemName');
+                if (!name) return;
+                const newItem = {
+                    id: Math.random().toString(36).substr(2, 9),
+                    category: '其他',
+                    name, count: 0, checkedOut: false, checkedIn: false, note: '', outSign: null, inSign: null
+                };
+                setTours(tours.map(t => t.id === selectedId ? { ...t, items: [...t.items, newItem] } : t));
+                e.target.reset();
+            };
+
+            const updateItem = (itemId, field, value) => {
+                setTours(tours.map(t => t.id === selectedId ? {
+                    ...t, items: t.items.map(i => i.id === itemId ? { ...i, [field]: value } : i)
+                } : t));
+            };
+
+            const updateAssignment = (itemId, index, field, value) => {
+                setTours(tours.map(t => t.id === selectedId ? {
+                    ...t, items: t.items.map(i => {
+                        if (i.id !== itemId) return i;
+                        const isMulti = i.name.includes('酒精') || i.name.includes('醫務袋');
+                        const defaultAsg = isMulti ? { serialNumber: '', checkedOut: false, checkedIn: false } : { size: i.size, color: i.color, serialNumber: i.serialNumber, borrowerName: i.borrowerName };
+                        const newAssignments = [...(i.assignments || [defaultAsg])];
+                        newAssignments[index] = { ...newAssignments[index], [field]: value };
+                        return { ...i, assignments: newAssignments };
+                    })
+                } : t));
+            };
+
+            const addAssignment = (itemId) => {
+                setTours(tours.map(t => t.id === selectedId ? {
+                    ...t, items: t.items.map(i => {
+                        if (i.id !== itemId) return i;
+                        const isMulti = i.name.includes('酒精') || i.name.includes('醫務袋');
+                        const defaultAsg = isMulti ? { serialNumber: '', checkedOut: false, checkedIn: false } : { size: i.size, color: i.color, serialNumber: i.serialNumber, borrowerName: i.borrowerName };
+                        const currentAssignments = i.assignments || [defaultAsg];
+                        const newAsg = isMulti ? { serialNumber: '', checkedOut: false, checkedIn: false } : { size: '', color: '', serialNumber: '', borrowerName: '' };
+                        return { ...i, assignments: [...currentAssignments, newAsg] };
+                    })
+                } : t));
+            };
+
+            const removeAssignment = (itemId, index) => {
+                setTours(tours.map(t => t.id === selectedId ? {
+                    ...t, items: t.items.map(i => i.id === itemId ? { ...i, assignments: (i.assignments || []).filter((_, idx) => idx !== index) } : i)
+                } : t));
+            };
+
+            const updateStatus = (status) => {
+                setTours(tours.map(t => t.id === selectedId ? { ...t, status } : t));
+            };
+
+            const updateTourSign = (field, value) => {
+                setTours(tours.map(t => t.id === selectedId ? { ...t, [field]: value } : t));
+            };
+
+            const updateGeneralNote = (note) => {
+                setTours(tours.map(t => t.id === selectedId ? { ...t, generalNote: note } : t));
+            };
+
+            const deleteTour = (id) => {
+                if (confirm('確定要刪除嗎？')) setTours(tours.filter(t => t.id !== id));
+            };
+
+            if (view === 'list') {
+                return (
+                    <div className="max-w-6xl mx-auto p-4 md:p-8">
+                        <div className="flex flex-col md:flex-row justify-between items-center mb-10 gap-6">
+                            <div className="flex flex-col gap-2">
+                                <h1 className="text-3xl font-black flex items-center gap-3 text-slate-800">
+                                    <Icon name="plane" className="text-blue-600 w-8 h-8" /> 總倫旅行社團務管理系統
+                                </h1>
+                                <button 
+                                    onClick={toggleStaffMode} 
+                                    className={`text-xs font-black px-4 py-2 rounded-xl flex items-center gap-2 w-fit transition-all shadow-sm border ${isStaff ? 'bg-emerald-500 text-white border-emerald-600 shadow-emerald-100' : 'bg-white text-slate-500 border-slate-200 hover:border-blue-400 hover:text-blue-500'}`}
+                                >
+                                    <Icon name={isStaff ? "unlock" : "lock"} className="w-3.5 h-3.5" />
+                                    {isStaff ? "管理模式：人員已登入" : "管理模式：點此輸入密碼"}
+                                </button>
+                            </div>
+                            <div className="flex flex-col sm:flex-row gap-4 w-full md:w-auto">
+                                <div className="relative flex-1 sm:w-64">
+                                    <Icon name="search" className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+                                    <input 
+                                        type="text" 
+                                        placeholder="搜尋團名、團號、領隊..." 
+                                        className="w-full pl-10 pr-4 py-2.5 bg-white border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm transition-all"
+                                        value={searchTerm}
+                                        onChange={(e) => setSearchTerm(e.target.value)}
+                                    />
+                                </div>
+                                {isStaff && (
+                                    <button onClick={() => setIsAddModalOpen(true)} className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-xl font-bold flex items-center justify-center gap-2 shadow-lg shadow-blue-200 transition-all">
+                                        <Icon name="plus" /> 新增出團
+                                    </button>
+                                )}
+                            </div>
+                        </div>
+
+                        {filteredTours.length === 0 ? (
+                            <div className="bg-white border-2 border-dashed border-slate-200 rounded-3xl p-20 text-center text-slate-400">
+                                {searchTerm ? "找不到符合條件的團務。" : "目前尚無出團資料，請點擊右上角新增。"}
+                            </div>
+                        ) : (
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                                {filteredTours.map(t => (
+                                    <div key={t.id} className="bg-white rounded-3xl border border-slate-200 p-6 hover:shadow-xl transition-all group flex flex-col h-full">
+                                        <div className="flex justify-between items-start mb-6">
+                                            <span className={`text-[10px] font-black px-3 py-1 rounded-full uppercase tracking-widest ${t.status === 'planning' ? 'bg-amber-100 text-amber-600' : t.status === 'departing' ? 'bg-blue-100 text-blue-600' : 'bg-emerald-100 text-emerald-600'}`}>
+                                                {t.status === 'planning' ? '籌備中' : t.status === 'departing' ? '出團中' : '已回團'}
+                                            </span>
+                                            {isStaff && (
+                                                <div className="flex gap-1">
+                                                    <button 
+                                                        onClick={() => setEditingTour(t)} 
+                                                        className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-blue-50 hover:text-blue-600 transition-all"
+                                                        title="修改基本資訊"
+                                                    >
+                                                        <Icon name="edit-3" className="w-4 h-4" />
+                                                    </button>
+                                                    <button 
+                                                        onClick={() => deleteTour(t.id)} 
+                                                        className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-red-50 hover:text-red-600 transition-all"
+                                                        title="刪除團務"
+                                                    >
+                                                        <Icon name="trash-2" className="w-4 h-4" />
+                                                    </button>
+                                                </div>
+                                            )}
+                                        </div>
+                                        
+                                        <h3 className="text-xl font-bold mb-4 text-slate-800 line-clamp-2 min-h-[3.5rem] leading-tight group-hover:text-blue-600 transition-colors">{t.name}</h3>
+                                        
+                                        <div className="space-y-3 text-sm text-slate-500 mb-8 flex-grow">
+                                            <div className="flex items-center gap-3 bg-slate-50 p-2 rounded-lg">
+                                                <Icon name="calendar" className="w-4 h-4 text-slate-400" />
+                                                <span className="font-medium text-[12px]">{formatDateWithDay(t.date)} ~ {formatDateWithDay(t.returnDate) || '未定'}</span>
+                                            </div>
+                                            <div className="flex items-center gap-3 px-2">
+                                                <Icon name="hash" className="w-4 h-4 text-slate-400" />
+                                                <span className="font-medium">團號：{t.tourNo || '未填'}</span>
+                                            </div>
+                                            <div className="flex items-center gap-3 px-2">
+                                                <Icon name="briefcase" className="w-4 h-4 text-slate-400" />
+                                                <span className="font-medium">訂單：{t.orderNo || '-'}</span>
+                                            </div>
+                                            <div className="flex items-center gap-3 px-2">
+                                                <Icon name="user-check" className="w-4 h-4 text-slate-400" />
+                                                <span className="font-medium">業務：{t.sales || '-'}</span>
+                                            </div>
+                                            <div className="flex items-center gap-3 px-2">
+                                                <Icon name="user" className="w-4 h-4 text-slate-400" />
+                                                <span className="font-medium">領隊：{t.leader}</span>
+                                            </div>
+                                        </div>
+
+                                        <button onClick={() => { setSelectedId(t.id); setView('details'); }} className="w-full py-4 bg-slate-900 text-white rounded-2xl font-bold transition-all flex items-center justify-center gap-2 hover:bg-blue-600 shadow-lg shadow-slate-200">
+                                            進入團務管理 <Icon name="chevron-right" className="w-4 h-4" />
+                                        </button>
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {isAddModalOpen && (
+                            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                                <form onSubmit={addTour} className="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl">
+                                    <h2 className="text-2xl font-bold mb-6">建立新團務</h2>
+                                    <div className="space-y-4 max-h-[60vh] overflow-y-auto px-1">
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">團名</label>
+                                            <input name="name" required className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" placeholder="例如：日本北海道五日遊" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">團號</label>
+                                            <input name="tourNo" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" placeholder="輸入團號" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">訂單編號</label>
+                                            <input name="orderNo" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" placeholder="輸入訂單編號" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-1">出發日期</label>
+                                                <input name="date" type="date" required className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-1">回團日期</label>
+                                                <input name="returnDate" type="date" required className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">業務</label>
+                                            <input name="sales" className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" placeholder="業務姓名" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">領隊</label>
+                                            <input name="leader" required className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" placeholder="領隊姓名" />
+                                        </div>
+                                        {tours.length > 0 && (
+                                            <div className="flex items-center gap-2 py-2">
+                                                <input type="checkbox" name="usePrevious" id="usePrevious" className="w-4 h-4 text-blue-600 rounded" />
+                                                <label htmlFor="usePrevious" className="text-sm font-bold text-slate-600 cursor-pointer">套用前次出團項目清單</label>
+                                            </div>
+                                        )}
+                                    </div>
+                                    <div className="flex gap-3 mt-8">
+                                        <button type="button" onClick={() => setIsAddModalOpen(false)} className="flex-1 py-3 font-bold text-slate-500">取消</button>
+                                        <button type="submit" className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-200">建立</button>
+                                    </div>
+                                </form>
+                            </div>
+                        )}
+
+                        {/* 編輯視窗 */}
+                        {editingTour && (
+                            <div className="fixed inset-0 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+                                <form onSubmit={handleEditTour} className="bg-white rounded-3xl p-8 w-full max-w-md shadow-2xl">
+                                    <h2 className="text-2xl font-bold mb-6">修改團務資訊</h2>
+                                    <div className="space-y-4 max-h-[60vh] overflow-y-auto px-1">
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">團名</label>
+                                            <input name="name" required defaultValue={editingTour.name} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">團號</label>
+                                            <input name="tourNo" defaultValue={editingTour.tourNo} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">訂單編號</label>
+                                            <input name="orderNo" defaultValue={editingTour.orderNo} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                        </div>
+                                        <div className="grid grid-cols-2 gap-3">
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-1">出發日期</label>
+                                                <input name="date" type="date" required defaultValue={editingTour.date} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                            </div>
+                                            <div>
+                                                <label className="block text-sm font-bold text-slate-700 mb-1">回團日期</label>
+                                                <input name="returnDate" type="date" required defaultValue={editingTour.returnDate} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                            </div>
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">業務</label>
+                                            <input name="sales" defaultValue={editingTour.sales} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                        </div>
+                                        <div>
+                                            <label className="block text-sm font-bold text-slate-700 mb-1">領隊</label>
+                                            <input name="leader" required defaultValue={editingTour.leader} className="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none" />
+                                        </div>
+                                    </div>
+                                    <div className="flex gap-3 mt-8">
+                                        <button type="button" onClick={() => setEditingTour(null)} className="flex-1 py-3 font-bold text-slate-500">取消</button>
+                                        <button type="submit" className="flex-1 py-3 bg-blue-600 text-white rounded-xl font-bold shadow-lg shadow-blue-200">儲存修改</button>
+                                    </div>
+                                </form>
+                            </div>
+                        )}
+                    </div>
+                );
+            }
+
+            if (view === 'details' && currentTour) {
+                const doneCount = currentTour.items.filter(i => currentTour.status === 'departing' ? i.checkedOut : currentTour.status === 'returned' ? i.checkedIn : true).length;
+                return (
+                    <div className="max-w-4xl mx-auto p-4 md:p-8">
+                        <header className="no-print flex items-center justify-between mb-8">
+                            <div className="flex items-center gap-4">
+                                <button onClick={() => setView('list')} className="flex items-center gap-2 text-slate-500 font-bold hover:text-slate-800 transition-all">
+                                    <Icon name="arrow-left" /> 返回列表
+                                </button>
+                                <button 
+                                    onClick={toggleStaffMode} 
+                                    className={`text-[10px] font-black px-3 py-1.5 rounded-xl flex items-center gap-2 transition-all shadow-sm border ${isStaff ? 'bg-emerald-500 text-white border-emerald-600' : 'bg-white text-slate-500 border-slate-200'}`}
+                                >
+                                    <Icon name={isStaff ? "unlock" : "lock"} className="w-3 h-3" />
+                                    {isStaff ? "管理員" : "解鎖"}
+                                </button>
+                            </div>
+                            <button onClick={() => window.print()} className="flex items-center gap-2 px-4 py-2 bg-white border border-slate-200 rounded-lg font-bold text-slate-600 hover:bg-slate-50">
+                                <Icon name="printer" /> 列印清單
+                            </button>
+                        </header>
+
+                        <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-sm mb-8">
+                            <div className="p-8 border-b border-slate-100">
+                                {!isStaff && currentTour.status === 'planning' && (
+                                    <div className="mb-6 bg-amber-50 border border-amber-200 rounded-2xl p-4 flex items-center justify-between no-print shadow-sm">
+                                        <div className="flex items-center gap-3 text-amber-700 text-sm font-bold">
+                                            <Icon name="lock" className="w-5 h-5" />
+                                            <span>目前為「唯讀模式」，籌備階段內容僅限旅行社人員修改。</span>
+                                        </div>
+                                        <button 
+                                            onClick={() => setAuthModal({
+                                                title: "解鎖編輯功能",
+                                                onSuccess: () => { setIsStaff(true); setAuthModal(null); },
+                                                onCancel: () => setAuthModal(null)
+                                            })} 
+                                            className="px-4 py-2 bg-amber-600 text-white rounded-xl text-xs font-bold hover:bg-amber-700 transition-all flex items-center gap-2 shadow-lg shadow-amber-200"
+                                        >
+                                            <Icon name="unlock" className="w-3 h-3" /> 點此解鎖編輯
+                                        </button>
+                                    </div>
+                                )}
+                                <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+                                        <div>
+                                            <h2 className="text-3xl font-black text-slate-800 mb-2">{currentTour.name}</h2>
+                                            <div className="flex flex-wrap gap-x-6 gap-y-2 text-slate-500 font-medium text-sm">
+                                                <p>團號：{currentTour.tourNo || '-'}</p>
+                                                <p>訂單：{currentTour.orderNo || '-'}</p>
+                                                <p>日期：{formatDateWithDay(currentTour.date)} ~ {formatDateWithDay(currentTour.returnDate) || '-'}</p>
+                                                <p>業務：{currentTour.sales || '-'}</p>
+                                                <p>領隊：{currentTour.leader}</p>
+                                            </div>
+                                        </div>
+                                        {/* 列印時顯示的 QR Code */}
+                                        <div className="hidden print:block text-center border-l-2 border-slate-100 pl-6">
+                                            <img 
+                                                src={`https://api.qrserver.com/v1/create-qr-code/?size=100x100&data=${encodeURIComponent(`${window.location.origin}${window.location.pathname}?tourId=${currentTour.id}`)}`} 
+                                                alt="Print QR" 
+                                                className="w-20 h-20 mb-1"
+                                            />
+                                            <p className="text-[8px] font-bold text-slate-400">掃描進入點交系統</p>
+                                        </div>
+                                        <div className="flex bg-slate-100 p-1 rounded-xl no-print">
+                                        {['planning', 'departing', 'returned'].map(s => (
+                                            <button 
+                                                key={s} 
+                                                onClick={() => {
+                                                    if (!isStaff && s === 'planning') {
+                                                        setAuthModal({
+                                                            title: "進入籌備編輯模式",
+                                                            message: "此區域僅限人員進入，請輸入管理密碼以解鎖",
+                                                            onSuccess: () => {
+                                                                setIsStaff(true);
+                                                                updateStatus('planning');
+                                                                setAuthModal(null);
+                                                            },
+                                                            onCancel: () => setAuthModal(null)
+                                                        });
+                                                        return;
+                                                    }
+                                                    updateStatus(s);
+                                                }} 
+                                                className={`px-4 py-2 rounded-lg text-xs font-black transition-all ${currentTour.status === s ? 'bg-white text-blue-600 shadow-sm' : 'text-slate-400 hover:text-slate-600'}`}
+                                            >
+                                                {s === 'planning' ? '籌備' : s === 'departing' ? '出團' : '回團'}
+                                            </button>
+                                        ))}
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div className="p-8">
+                                <div className="flex justify-between items-center mb-6">
+                                    <h3 className="font-bold text-slate-400 uppercase tracking-widest text-sm">項目清單</h3>
+                                    <span className="text-xs font-black bg-blue-50 text-blue-600 px-3 py-1 rounded-full no-print">進度：{doneCount} / {currentTour.items.length}</span>
+                                </div>
+                                <div className="space-y-4 mb-8">
+                                    {currentTour.items
+                                        .slice()
+                                        .sort((a, b) => {
+                                            if (a.name.includes('出團款')) return 1;
+                                            if (b.name.includes('出團款')) return -1;
+                                            return 0;
+                                        })
+                                        .map(item => {
+                                            const isUniform = item.name.includes('制服');
+                                        const isFlexibleReturn = item.name.includes('名牌套') || item.name.includes('雨衣') || item.name.includes('識別證');
+                                        const isNoCountItem = item.name.includes('出團款') || item.name.includes('信用卡') || item.name.includes('點點卡');
+                                        const isSignItem = item.name.includes('出團款') || item.name.includes('信用卡') || item.name.includes('點點卡');
+                                        const isMultiItem = (item.name.includes('酒精') || item.name.includes('醫務袋')) && !item.name.includes('制服');
+                                        const isTourFunds = item.name.includes('出團款');
+                                        const assignments = item.assignments || ((isUniform || isMultiItem) ? [{ size: '', color: '', serialNumber: '', borrowerName: '', checkedOut: false, checkedIn: false }] : []);
+                                        const currentSign = currentTour.status === 'departing' ? item.outSign : item.inSign;
+
+                                        const isChecked = currentTour.status === 'departing' ? 
+                                            (isMultiItem ? assignments.every(a => a.checkedOut) : item.checkedOut) : 
+                                            (isMultiItem ? assignments.every(a => a.checkedIn) : item.checkedIn);
+
+                                        return (
+                                            <div key={item.id} className={`flex flex-col gap-3 p-4 rounded-2xl transition-all print-row ${isChecked ? 'bg-slate-50 opacity-50' : 'bg-white border border-slate-100 shadow-sm'}`}>
+                                                <div className="flex items-center justify-between print-item-header">
+                                                    <div className="flex items-center gap-4 flex-1">
+                                                        {currentTour.status === 'planning' ? (
+                                                            isStaff ? (
+                                                                <button onClick={() => setTours(tours.map(t => t.id === selectedId ? { ...t, items: t.items.filter(i => i.id !== item.id) } : t))} className="text-slate-300 hover:text-red-500 no-print">
+                                                                    <Icon name="minus-circle" className="w-4 h-4" />
+                                                                </button>
+                                                            ) : (
+                                                                <div className="w-4 h-4 text-slate-200 no-print"><Icon name="lock" className="w-4 h-4" /></div>
+                                                            )
+                                                        ) : (currentTour.status === 'returned' && isTourFunds) ? (
+                                                            <div className="w-10 h-10 flex items-center justify-center text-blue-500/20 no-print">
+                                                                <Icon name="info" className="w-6 h-6" />
+                                                            </div>
+                                                        ) : (
+                                                            <div 
+                                                                onClick={() => updateItem(item.id, currentTour.status === 'departing' ? 'checkedOut' : 'checkedIn', !isChecked)} 
+                                                                className={`w-10 h-10 rounded-full flex items-center justify-center cursor-pointer transition-all border-2 no-print ${isChecked ? 'bg-emerald-500 border-emerald-500 text-white shadow-lg shadow-emerald-100' : 'bg-white border-slate-200 text-slate-300 hover:border-emerald-400 hover:text-emerald-400'}`}
+                                                            >
+                                                                <Icon name="check" className={`w-7 h-7 transition-all ${isChecked ? 'scale-110 stroke-[3]' : 'scale-90 stroke-[2]'}`} />
+                                                            </div>
+                                                        )}
+                                                        <div className="flex-1 flex items-center gap-2">
+                                                            <div className="flex-1 flex items-center gap-2">
+                                                                {currentTour.status === 'planning' ? (
+                                                                    isStaff ? (
+                                                                        <select 
+                                                                            className="font-bold text-slate-700 bg-transparent border-b border-transparent hover:border-slate-200 focus:border-blue-500 focus:bg-white outline-none px-1 w-full transition-all"
+                                                                            value={item.name}
+                                                                            onChange={(e) => updateItem(item.id, 'name', e.target.value)}
+                                                                        >
+                                                                            <option value="">請選擇項目</option>
+                                                                            {ITEM_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                                                                            {!ITEM_OPTIONS.includes(item.name) && item.name && <option value={item.name}>{item.name}</option>}
+                                                                        </select>
+                                                                    ) : (
+                                                                        <p className="font-bold text-slate-700 print-item-name">{item.name}</p>
+                                                                    )
+                                                                ) : (
+                                                                    <p className={`font-bold print-item-name ${isChecked ? 'text-emerald-600' : 'text-slate-700'}`}>{item.name}</p>
+                                                                )}
+                                                                {(isUniform || isMultiItem) && currentTour.status === 'planning' && isStaff && (
+                                                                    <button onClick={() => addAssignment(item.id)} className="text-xs bg-blue-50 text-blue-600 px-2 py-1 rounded hover:bg-blue-100 transition-all flex items-center gap-1 no-print font-bold">
+                                                                        <Icon name="plus" className="w-3 h-3" /> 增加
+                                                                    </button>
+                                                                )}
+                                                            </div>
+                                                            {!isNoCountItem && (
+                                                                <div className="flex items-center gap-1 bg-slate-50 px-2 py-1 rounded-lg">
+                                                                    <span className="text-xs font-bold text-slate-400 text-nowrap">數量:</span>
+                                                                    {currentTour.status === 'planning' ? (
+                                                                        isStaff ? (
+                                                                            <input type="number" className="w-12 text-sm font-bold text-blue-600 bg-transparent outline-none text-center" value={item.count || 0} min="0" onChange={(e) => updateItem(item.id, 'count', parseInt(e.target.value) || 0)} />
+                                                                        ) : (
+                                                                            <span className="text-sm font-bold text-slate-600">{item.count || 0}</span>
+                                                                        )
+                                                                    ) : (currentTour.status === 'returned' && isFlexibleReturn) ? (
+                                                                        <input type="number" className="w-12 text-sm font-bold text-blue-600 bg-transparent outline-none text-center no-print" value={item.count || 0} min="0" onChange={(e) => updateItem(item.id, 'count', parseInt(e.target.value) || 0)} />
+                                                                    ) : (
+                                                                        <span className="text-sm font-bold text-slate-600">{item.count || 0}</span>
+                                                                    )}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    </div>
+                                                </div>
+
+                                                {/* 簽名欄位 */}
+                                                {isSignItem && currentTour.status !== 'planning' && !(currentTour.status === 'returned' && isTourFunds) && (
+                                                    <div className="pl-12 flex items-center gap-4">
+                                                        <span className="text-xs font-bold text-slate-400">{currentTour.status === 'departing' ? '出團簽名:' : '回團簽名:'}</span>
+                                                        {currentSign ? (
+                                                            <div className="relative group">
+                                                                <img src={currentSign} className="h-12 border border-slate-200 rounded-lg bg-white" alt="signature" />
+                                                                <button onClick={() => updateItem(item.id, currentTour.status === 'departing' ? 'outSign' : 'inSign', null)} className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-all no-print">
+                                                                    <Icon name="x" className="w-3 h-3" />
+                                                                </button>
+                                                            </div>
+                                                        ) : (
+                                                            <button onClick={() => setIsSigning({ itemId: item.id, field: currentTour.status === 'departing' ? 'outSign' : 'inSign' })} className="text-xs px-4 py-2 bg-slate-100 text-slate-600 rounded-xl font-bold hover:bg-slate-200 no-print flex items-center gap-2">
+                                                                <Icon name="edit-3" className="w-3 h-3" /> 點擊簽名
+                                                            </button>
+                                                        )}
+                                                    </div>
+                                                )}
+
+                                                {isUniform && assignments.map((asg, idx) => (
+                                                    <div key={idx} className="flex flex-wrap items-center gap-3 pl-12 border-l-2 border-blue-50 py-1 mb-1 print:pl-4 print:border-slate-200">
+                                                        <div className="flex items-center gap-2">
+                                                            <span className="text-xs font-bold text-slate-400 text-nowrap">尺寸:</span>
+                                                            {currentTour.status === 'planning' ? (
+                                                                isStaff ? (
+                                                                    <select className="text-xs border-none bg-slate-100 rounded-lg px-2 py-1 outline-none" value={asg.size} onChange={(e) => updateAssignment(item.id, idx, 'size', e.target.value)}>
+                                                                        <option value="">尺寸</option>{['S','M','L','XL','2XL'].map(s => <option key={s} value={s}>{s}</option>)}
+                                                                    </select>
+                                                                ) : (
+                                                                    <span className="text-xs font-bold text-slate-600">{asg.size || '未選'}</span>
+                                                                )
+                                                            ) : <span className="text-xs font-bold text-slate-600">{asg.size || '未選'}</span>}
+                                                        </div>
+                                                        <div className="flex items-center gap-2"><span className="text-xs font-bold text-slate-400 text-nowrap">編號:</span>
+                                                            {currentTour.status === 'planning' ? (
+                                                                isStaff ? (
+                                                                    <input placeholder="編號..." className="text-xs border-none bg-slate-100 rounded-lg px-3 py-1 w-24 outline-none" value={asg.serialNumber} onChange={(e) => updateAssignment(item.id, idx, 'serialNumber', e.target.value)} />
+                                                                ) : (
+                                                                    <span className="text-xs text-slate-600">{asg.serialNumber || '-'}</span>
+                                                                )
+                                                            ) : <span className="text-xs text-slate-600">{asg.serialNumber || '-'}</span>}
+                                                        </div>
+                                                        <div className="flex items-center gap-2 flex-1 min-w-[120px]"><span className="text-xs font-bold text-slate-400 text-nowrap">領隊姓名:</span>
+                                                            {currentTour.status === 'planning' ? (
+                                                                isStaff ? (
+                                                                    <input placeholder="姓名..." className="text-xs border-none bg-slate-100 rounded-lg px-3 py-1 w-full outline-none" value={asg.borrowerName} onChange={(e) => updateAssignment(item.id, idx, 'borrowerName', e.target.value)} />
+                                                                ) : (
+                                                                    <span className="text-xs text-slate-600 font-bold">{asg.borrowerName || '-'}</span>
+                                                                )
+                                                            ) : <span className="text-xs text-slate-600 font-bold">{asg.borrowerName || '-'}</span>}
+                                                        </div>
+                                                        {currentTour.status !== 'planning' && (
+                                                            <div 
+                                                                onClick={() => updateAssignment(item.id, idx, currentTour.status === 'departing' ? 'checkedOut' : 'checkedIn', !(currentTour.status === 'departing' ? asg.checkedOut : asg.checkedIn))} 
+                                                                className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-all border-2 no-print ${(currentTour.status === 'departing' ? asg.checkedOut : asg.checkedIn) ? 'bg-emerald-500 border-emerald-500 text-white shadow-lg shadow-emerald-100' : 'bg-white border-slate-200 text-slate-300 hover:border-emerald-400 hover:text-emerald-400'}`}
+                                                            >
+                                                                <Icon name="check" className="w-4 h-4 stroke-[3]" />
+                                                            </div>
+                                                        )}
+                                                        {currentTour.status === 'planning' && assignments.length > 1 && isStaff && <button onClick={() => removeAssignment(item.id, idx)} className="text-slate-300 hover:text-red-500 no-print"><Icon name="x" className="w-3 h-3" /></button>}
+                                                    </div>
+                                                ))}
+
+                                                {isMultiItem && assignments.map((asg, idx) => (
+                                                    <div key={idx} className={`flex flex-wrap items-center gap-3 pl-12 border-l-2 py-1 mb-1 ${item.name.includes('酒精') ? 'border-emerald-100' : 'border-blue-100'}`}>
+                                                        <div className="flex items-center gap-2 flex-1 min-w-[150px]"><span className="text-xs font-bold text-slate-400 text-nowrap">編號:</span>
+                                                            {currentTour.status === 'planning' ? (
+                                                                isStaff ? (
+                                                                    <input placeholder="輸入編號..." className="text-xs border-none bg-slate-100 rounded-lg px-3 py-1 w-full outline-none" value={asg.serialNumber} onChange={(e) => updateAssignment(item.id, idx, 'serialNumber', e.target.value)} />
+                                                                ) : (
+                                                                    <span className="text-xs text-slate-600 font-bold">{asg.serialNumber || '-'}</span>
+                                                                )
+                                                            ) : <span className="text-xs text-slate-600 font-bold">{asg.serialNumber || '-'}</span>}
+                                                        </div>
+                                                        {currentTour.status !== 'planning' && (
+                                                            <div 
+                                                                onClick={() => updateAssignment(item.id, idx, currentTour.status === 'departing' ? 'checkedOut' : 'checkedIn', !(currentTour.status === 'departing' ? asg.checkedOut : asg.checkedIn))} 
+                                                                className={`w-7 h-7 rounded-full flex items-center justify-center cursor-pointer transition-all border-2 no-print ${(currentTour.status === 'departing' ? asg.checkedOut : asg.checkedIn) ? 'bg-emerald-500 border-emerald-500 text-white shadow-lg shadow-emerald-100' : 'bg-white border-slate-200 text-slate-300 hover:border-emerald-400 hover:text-emerald-400'}`}
+                                                            >
+                                                                <Icon name="check" className="w-4 h-4 stroke-[3]" />
+                                                            </div>
+                                                        )}
+                                                        {currentTour.status === 'planning' && assignments.length > 1 && isStaff && <button onClick={() => removeAssignment(item.id, idx)} className="text-slate-300 hover:text-red-400 no-print"><Icon name="x" className="w-3 h-3" /></button>}
+                                                    </div>
+                                                ))}
+
+                                                <div className="pl-12 print-item-details">
+                                                    {currentTour.status === 'returned' && isTourFunds && (
+                                                        <div className="bg-blue-50 border border-blue-100 rounded-xl p-3 mb-2 flex items-center gap-3">
+                                                            <Icon name="message-circle" className="text-blue-500 w-4 h-4" />
+                                                            <p className="text-sm font-black text-blue-700">出團款請與業務或會計詳細確認</p>
+                                                        </div>
+                                                    )}
+                                                    {currentTour.status === 'planning' ? (
+                                                        isStaff ? (
+                                                            <input placeholder="點擊加入其他備註..." className="text-xs border-none bg-slate-50 rounded-lg px-3 py-1.5 w-full outline-none" value={item.note || ''} onChange={(e) => updateItem(item.id, 'note', e.target.value)} />
+                                                        ) : (
+                                                            item.note && <p className="text-xs text-slate-400 italic">{item.note}</p>
+                                                        )
+                                                    ) : (
+                                                        <div className="flex flex-col gap-2">
+                                                            {item.note && <p className="text-xs text-slate-400 italic">{item.note}</p>}
+                                                            {currentTour.status === 'returned' && !isChecked && !isFlexibleReturn && !isTourFunds && (
+                                                                <div className="flex items-center gap-2 mt-1">
+                                                                    <span className="text-[10px] font-bold text-red-400 text-nowrap">未歸還原因:</span>
+                                                                    <input 
+                                                                        placeholder="請填寫原因 (例如：遺失、領隊留用...)" 
+                                                                        className="text-xs border-b border-red-100 bg-transparent text-red-600 placeholder:text-red-200 outline-none flex-1 py-0.5"
+                                                                        value={item.missingReason || ''}
+                                                                        onChange={(e) => updateItem(item.id, 'missingReason', e.target.value)}
+                                                                    />
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    )}
+                                                </div>
+                                            </div>
+                                        );
+                                    })}
+                                </div>
+                                {currentTour.status === 'planning' && isStaff && (
+                                    <form onSubmit={addNewItem} className="no-print flex gap-2 pt-6 border-t border-slate-100">
+                                        <select 
+                                            name="itemName"
+                                            required
+                                            className="flex-1 px-4 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:ring-2 focus:ring-blue-500 outline-none text-sm font-bold text-slate-700"
+                                        >
+                                            <option value="">選擇新增項目...</option>
+                                            {ITEM_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                                        </select>
+                                        <button type="submit" className="bg-slate-800 text-white px-6 py-2 rounded-xl font-bold text-sm hover:bg-black transition-all flex items-center gap-2"><Icon name="plus" className="w-4 h-4" /> 加入品項</button>
+                                    </form>
+                                )}
+
+                                {currentTour.status === 'planning' && (
+                                    <div className="mt-8 pt-6 border-t border-slate-100 print:mt-4 print:pt-4">
+                                        <h4 className="text-sm font-black text-slate-400 mb-3 flex items-center gap-2 uppercase tracking-widest print:text-black">
+                                            <Icon name="clipboard" className="w-4 h-4 print:hidden" /> 其他團務備註
+                                        </h4>
+                                        {isStaff ? (
+                                            <textarea 
+                                                className="w-full h-32 p-4 bg-slate-50 border border-slate-200 rounded-2xl focus:ring-2 focus:ring-blue-500 outline-none text-sm transition-all resize-none"
+                                                placeholder="請在此輸入其他需要特別註記的團務內容..."
+                                                value={currentTour.generalNote || ''}
+                                                onChange={(e) => updateGeneralNote(e.target.value)}
+                                            ></textarea>
+                                        ) : (
+                                            <div className="w-full min-h-[8rem] p-4 bg-slate-50 border border-slate-100 rounded-2xl text-sm text-slate-600 whitespace-pre-wrap">
+                                                {currentTour.generalNote || '無備註內容'}
+                                            </div>
+                                        )}
+                                    </div>
+                                )}
+
+                                {currentTour.status === 'planning' && isStaff && (
+                                    <div className="mt-12 flex justify-center">
+                                        <button 
+                                            onClick={() => {
+                                                updateStatus('departing');
+                                                setShowQRCode(true);
+                                            }}
+                                            className="px-12 py-5 bg-emerald-500 text-white rounded-[24px] font-black text-xl hover:bg-emerald-600 transition-all shadow-xl shadow-emerald-100 flex items-center gap-3 group"
+                                        >
+                                            <Icon name="check-circle" className="w-6 h-6 group-hover:scale-110 transition-transform" /> 完成籌備並生成點交碼
+                                        </button>
+                                    </div>
+                                )}
+
+                                {currentTour.status !== 'planning' && (
+                                    <div className="mt-12 pt-8 border-t-2 border-dashed border-slate-100 flex flex-col items-center page-break-inside-avoid">
+                                        <h4 className="text-lg font-bold text-slate-800 mb-6 flex items-center gap-2">
+                                            <Icon name="pen-tool" className="text-blue-600" />
+                                            {currentTour.status === 'departing' ? '出團點交人簽名' : '回團點收人簽名'}
+                                        </h4>
+                                        
+                                        {((currentTour.status === 'departing' ? currentTour.tourOutSign : currentTour.tourInSign)) ? (
+                                            <div className="relative group bg-white p-4 rounded-3xl border border-slate-200 shadow-sm">
+                                                <img 
+                                                    src={currentTour.status === 'departing' ? currentTour.tourOutSign : currentTour.tourInSign} 
+                                                    className="h-32 object-contain" 
+                                                    alt="tour signature" 
+                                                />
+                                                <button 
+                                                    onClick={() => updateTourSign(currentTour.status === 'departing' ? 'tourOutSign' : 'tourInSign', null)}
+                                                    className="absolute -top-3 -right-3 bg-red-500 text-white rounded-full p-2 opacity-0 group-hover:opacity-100 transition-all no-print shadow-lg"
+                                                >
+                                                    <Icon name="trash-2" className="w-4 h-4" />
+                                                </button>
+                                            </div>
+                                        ) : (
+                                            <div className="flex flex-col items-center">
+                                                <button 
+                                                    onClick={() => setIsSigning({ isTourSign: true, field: currentTour.status === 'departing' ? 'tourOutSign' : 'tourInSign' })}
+                                                    className="px-12 py-6 bg-white border-2 border-dashed border-slate-300 text-slate-400 rounded-3xl font-bold hover:border-blue-400 hover:text-blue-500 transition-all flex flex-col items-center gap-2 no-print"
+                                                >
+                                                    <Icon name="plus" className="w-8 h-8" />
+                                                    <span>點擊在此簽名確認</span>
+                                                </button>
+                                                {/* 列印時顯示的手寫簽名區 */}
+                                                <div className="hidden print:block w-64 h-24 border-b-2 border-slate-300 mt-4 relative">
+                                                    <span className="absolute bottom-2 left-0 text-xs text-slate-400">領隊手寫簽名處</span>
+                                                </div>
+                                            </div>
+                                        )}
+                                        <p className="mt-4 text-xs text-slate-400 font-medium italic">
+                                            此簽名將作為本團「{currentTour.status === 'departing' ? '出團點交' : '回團點收'}」之最終確認憑證
+                                        </p>
+                                    </div>
+                                )}
+                            </div>
+                        </div>
+                        {isSigning && (
+                            <SignaturePad 
+                                onSave={(data) => { 
+                                    if (isSigning.isTourSign) {
+                                        updateTourSign(isSigning.field, data);
+                                    } else {
+                                        updateItem(isSigning.itemId, isSigning.field, data);
+                                    }
+                                    setIsSigning(null); 
+                                }} 
+                                onCancel={() => setIsSigning(null)} 
+                            />
+                        )}
+                        {authModal && (
+                            <AuthModal 
+                                title={authModal.title}
+                                message={authModal.message}
+                                onSuccess={authModal.onSuccess}
+                                onCancel={authModal.onCancel}
+                            />
+                        )}
+                        {showQRCode && (
+                            <QRCodeModal 
+                                tour={currentTour} 
+                                onClose={() => setShowQRCode(false)} 
+                            />
+                        )}
+                    </div>
+                );
+            }
+            return null;
+        }
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
